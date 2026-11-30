@@ -44,13 +44,22 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "startFlight" -> {
-                    val apps = call.argument<List<String>>("blockedApps") ?: emptyList()
-                    val durationMillis = (call.argument<Number>("durationMillis") ?: 900000).toLong()
-                    val route = call.argument<String>("route") ?: "En vuelo"
-                    val weather = call.argument<String>("weather") ?: "despejado"
+                    val args = call.arguments as? Map<*, *>
+                    val rawApps = args?.get("blockedApps") as? List<*>
+                    val apps = ArrayList<String>()
+                    if (rawApps != null) {
+                        for (item in rawApps) {
+                            if (item is String) {
+                                apps.add(item)
+                            }
+                        }
+                    }
+                    val durationMillis = (args?.get("durationMillis") as? Number)?.toLong() ?: 900000L
+                    val route = args?.get("route") as? String ?: "En vuelo"
+                    val weather = args?.get("weather") as? String ?: "despejado"
 
                     val serviceIntent = Intent(this, FlightMonitorService::class.java).apply {
-                        putStringArrayListExtra("blockedApps", ArrayList(apps))
+                        putStringArrayListExtra("blockedApps", apps)
                         putExtra("durationMillis", durationMillis)
                         putExtra("route", route)
                         putExtra("weather", weather)
@@ -86,23 +95,31 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun getInstalledApps(): List> {
+    private fun getInstalledApps(): ArrayList<Any> {
         val pm = packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
         val resolveInfos = pm.queryIntentActivities(mainIntent, 0)
-        val apps = mutableListOf>()
-        val seen = mutableSetOf<String>()
+        val apps = ArrayList<Any>()
+        val seen = HashSet<String>()
 
         for (info in resolveInfos) {
             val pkg = info.activityInfo.packageName
             if (pkg == packageName || seen.contains(pkg)) continue
             seen.add(pkg)
             val label = info.loadLabel(pm).toString()
-            apps.add(mapOf("name" to label, "package" to pkg))
+            val entry = HashMap<String, String>()
+            entry["name"] = label
+            entry["package"] = pkg
+            apps.add(entry)
         }
-        return apps.sortedBy { it["name"]?.lowercase() }
+
+        apps.sortBy { item ->
+            val map = item as? Map<*, *>
+            (map?.get("name") as? String)?.lowercase() ?: ""
+        }
+        return apps
     }
 
     private fun hasUsageStatsPermission(): Boolean {
