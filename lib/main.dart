@@ -12,6 +12,16 @@ enum WeatherType { despejado, nublado, lluvioso }
 
 enum TimeOfDayPhase { amanecer, dia, atardecer, noche }
 
+class InstalledApp {
+  final String name;
+  final String packageName;
+
+  const InstalledApp({
+    required this.name,
+    required this.packageName,
+  });
+}
+
 class FlightRoute {
   final int minutes;
   final String origin;
@@ -87,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   int _selectedRouteIndex = 0;
   WeatherType _weather = WeatherType.despejado;
-  List> _installedApps = [];
+  List<InstalledApp> _installedApps = [];
   final Set<String> _selectedPackages = {};
   bool _hasUsagePerm = false;
   bool _hasOverlayPerm = false;
@@ -123,7 +133,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _checkPermissions() async {
     try {
       final res = await _channel.invokeMethod('checkPermissions');
-      if (mounted && res != null) {
+      if (mounted && res is Map) {
         setState(() {
           _hasUsagePerm = res['usage'] == true;
           _hasOverlayPerm = res['overlay'] == true;
@@ -134,17 +144,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _loadApps() async {
     try {
-      final res = await _channel.invokeMethod<List>('getInstalledApps');
-      if (mounted && res != null) {
+      final res = await _channel.invokeMethod('getInstalledApps');
+      if (mounted && res is List) {
+        final loaded = <InstalledApp>[];
+        for (final item in res) {
+          if (item is Map) {
+            loaded.add(
+              InstalledApp(
+                name: (item['name'] ?? '').toString(),
+                packageName: (item['package'] ?? '').toString(),
+              ),
+            );
+          }
+        }
         setState(() {
-          _installedApps = res
-              .map((e) => {
-                    'name': (e['name'] ?? '').toString(),
-                    'package': (e['package'] ?? '').toString(),
-                  })
-              .toList();
+          _installedApps = loaded;
           _loadingApps = false;
         });
+      } else if (mounted) {
+        setState(() => _loadingApps = false);
       }
     } catch (_) {
       if (mounted) setState(() => _loadingApps = false);
@@ -154,7 +172,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _checkIfAlreadyFlying() async {
     try {
       final state = await _channel.invokeMethod('getFlightState');
-      if (mounted && state != null && state['active'] == true) {
+      if (mounted && state is Map && state['active'] == true) {
         final remaining = (state['remainingMillis'] as num?)?.toInt() ?? 0;
         final routeStr = (state['route'] ?? 'En vuelo').toString();
         final weatherStr = (state['weather'] ?? 'despejado').toString();
@@ -261,10 +279,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               itemCount: _installedApps.length,
                               itemBuilder: (_, i) {
                                 final app = _installedApps[i];
-                                final pkg = app['package']!;
+                                final pkg = app.packageName;
                                 final checked = _selectedPackages.contains(pkg);
                                 return CheckboxListTile(
-                                  title: Text(app['name']!),
+                                  title: Text(app.name),
                                   subtitle: Text(
                                     pkg,
                                     style: const TextStyle(fontSize: 12, color: Colors.grey),
@@ -301,7 +319,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? const Color(0xFF1A2029) : Colors.white;
 
-    String phaseLabel = switch (phase) {
+    final phaseLabel = switch (phase) {
       TimeOfDayPhase.amanecer => 'Amanecer',
       TimeOfDayPhase.dia => 'Día',
       TimeOfDayPhase.atardecer => 'Atardecer',
@@ -389,7 +407,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
 
-            // Tarjeta de vuelo seleccionado
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -441,7 +458,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
             const SizedBox(height: 16),
 
-            // Clima
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -468,7 +484,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
             const SizedBox(height: 16),
 
-            // Selector de apps
             InkWell(
               onTap: _openAppSelector,
               borderRadius: BorderRadius.circular(22),
@@ -565,7 +580,6 @@ class _FlightWindowScreenState extends State<FlightWindowScreen>
   late int _remainingSeconds;
   late int _totalSeconds;
 
-  // Botón de aterrizaje de emergencia (mantener 5 segundos)
   Timer? _emergencyTimer;
   double _emergencyProgress = 0.0;
 
@@ -612,7 +626,7 @@ class _FlightWindowScreenState extends State<FlightWindowScreen>
     _emergencyTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
       if (!mounted) return;
       setState(() {
-        _emergencyProgress += 0.01; // 5 segundos exactos (100 * 50ms)
+        _emergencyProgress += 0.01;
       });
       if (_emergencyProgress >= 1.0) {
         t.cancel();
@@ -667,7 +681,6 @@ class _FlightWindowScreenState extends State<FlightWindowScreen>
               ),
               const SizedBox(height: 24),
 
-              // Ventanilla del avión
               Expanded(
                 child: Center(
                   child: Container(
@@ -689,7 +702,7 @@ class _FlightWindowScreenState extends State<FlightWindowScreen>
                       borderRadius: BorderRadius.circular(126),
                       child: AnimatedBuilder(
                         animation: _skyController,
-                        builder: (_, __) {
+                        builder: (context, child) {
                           return CustomPaint(
                             painter: AirplaneWindowPainter(
                               progress: _skyController.value,
@@ -712,7 +725,6 @@ class _FlightWindowScreenState extends State<FlightWindowScreen>
               ),
               const SizedBox(height: 18),
 
-              // Botón discreto de aterrizaje de emergencia
               GestureDetector(
                 onTapDown: (_) => _startEmergencyHold(),
                 onTapUp: (_) => _cancelEmergencyHold(),
@@ -775,8 +787,7 @@ class AirplaneWindowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Cielo realista según la hora y el clima
-    final List<Color> skyColors = _getSkyColors();
+    final skyColors = _getSkyColors();
     final skyPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
@@ -785,20 +796,16 @@ class AirplaneWindowPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), skyPaint);
 
-    // 2. Estrellas y luna si es de noche
     if (phase == TimeOfDayPhase.noche) {
       _drawNightSky(canvas, size);
     }
 
-    // 3. Nubes en movimiento suave
     _drawClouds(canvas, size);
 
-    // 4. Gotas de lluvia resbalando por el vidrio
     if (weather == WeatherType.lluvioso) {
       _drawRain(canvas, size);
     }
 
-    // 5. Reflejo sutil del vidrio interior
     final glassPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
@@ -827,7 +834,6 @@ class AirplaneWindowPainter extends CustomPainter {
       return [const Color(0xFF7B8E9F), const Color(0xFFB5C3CE)];
     }
 
-    // Despejado según hora real
     return switch (phase) {
       TimeOfDayPhase.amanecer => [
           const Color(0xFF3A5A8C),
